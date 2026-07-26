@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -202,6 +203,13 @@ window.QRCode = {
   .pc-cloud label.field-label{margin:8px 0 4px;}
   .pc-actions{display:flex; gap:8px; margin-top:10px;}
   .pc-actions .btn{margin-top:0;}
+  /* Printing anywhere in this app should only ever print the actual register/document, never the
+     header, tabs, buttons, or anything else on the page around it. */
+  @media print {
+    body * { visibility: hidden; }
+    .print-target, .print-target * { visibility: visible; }
+    .print-target { position: absolute; left: 0; top: 0; width: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -508,7 +516,7 @@ window.QRCode = {
     <div class="ocr-status" id="printStatus"></div>
   </div>
   <div id="printPreviewCard" class="card" style="display:none;">
-    <div id="printPreviewArea"></div>
+    <div id="printPreviewArea" class="print-target"></div>
     <div class="row" style="margin-top:12px;">
       <button class="btn amber" onclick="printReceivingAsPdf()">🖨 Save as PDF</button>
       <button class="btn outline" onclick="exportReceivingPrintExcel()">📊 Save as Excel</button>
@@ -583,6 +591,8 @@ function doGet(e) {
     result = registerProject(e.parameter.sheetId, e.parameter.name, e.parameter.projectSheetId, null, e.parameter.mrvNo, e.parameter.activity);
   } else if (action === 'checkAccess') {
     result = checkAccess(e.parameter.sheetId, e.parameter.projectSheetId, e.parameter.projectName, e.parameter.deviceName);
+  } else if (action === 'checkProjectNameCollision') {
+    result = checkProjectNameCollision(e.parameter.sheetId, e.parameter.name, e.parameter.projectSheetId);
   } else {
     result = { projects: listProjects(e.parameter.sheetId) };
   }
@@ -607,6 +617,25 @@ function listProjects(registrySheetId) {
   return plist;
 }
 
+// Checks whether a DIFFERENT project already exists under this exact same name on this exact same
+// Sheet ID — called before a project is even created locally, so creation can be blocked with a
+// clear "rename it" message instead of silently failing to register later.
+function checkProjectNameCollision(registrySheetId, name, projectSheetId) {
+  try {
+    var ss = SpreadsheetApp.openById(registrySheetId);
+    var psheet = ss.getSheetByName('Projects');
+    if (!psheet) return { status: 'ok', collision: false };
+    var pvals = psheet.getDataRange().getValues();
+    for (var pi = 1; pi < pvals.length; pi++) {
+      if (pvals[pi][1] === projectSheetId && String(pvals[pi][0]).trim().toLowerCase() === String(name || '').trim().toLowerCase()) {
+        return { status: 'ok', collision: true };
+      }
+    }
+    return { status: 'ok', collision: false };
+  } catch (err) {
+    return { status: 'error', message: err.message, collision: false };
+  }
+}
 function registerProject(registrySheetId, name, projectSheetId, createdAt, mrvNo, activity) {
   if (!registrySheetId || !projectSheetId) {
     return { status: 'error', message: 'Missing sheetId or projectSheetId. Received sheetId=[' + registrySheetId + '] projectSheetId=[' + projectSheetId + ']' };
@@ -632,7 +661,12 @@ function registerProject(registrySheetId, name, projectSheetId, createdAt, mrvNo
     var pvals = psheet.getDataRange().getValues();
     var existingRow = -1;
     for (var pi = 1; pi < pvals.length; pi++) {
-      if (pvals[pi][1] === projectSheetId) { existingRow = pi; break; }
+      // Match on BOTH name and Sheet ID together — matching on Sheet ID alone meant that once any
+      // one project on a shared Sheet ID was registered, every other differently-named project on
+      // that same Sheet ID was wrongly treated as "already exists" and silently never got its own row.
+      if (pvals[pi][1] === projectSheetId && String(pvals[pi][0]).trim().toLowerCase() === String(name || '').trim().toLowerCase()) {
+        existingRow = pi; break;
+      }
     }
     if (existingRow === -1) {
       psheet.appendRow([name || '', projectSheetId, createdAt || new Date().toISOString(), mrvNo || '', false, activity || 'receiving']);
@@ -1814,7 +1848,7 @@ function doGet(e) {
     <div class="ocr-status" id="lpPrintStatus"></div>
   </div>
   <div id="lpPrintPreviewCard" class="card" style="display:none;">
-    <div id="lpPrintPreviewArea"></div>
+    <div id="lpPrintPreviewArea" class="print-target"></div>
     <div class="row" style="margin-top:12px;">
       <button class="btn amber" onclick="printLpAsPdf()">🖨 Save as PDF</button>
       <button class="btn outline" onclick="exportLpPrintExcel()">📊 Save as Excel</button>
@@ -3081,7 +3115,7 @@ function output(result, callback) {
 <div class="modal-backdrop" id="gateChitPrintModal">
   <div class="modal-box" style="max-width:820px;">
     <h3>Printable Gate Pass Chits</h3>
-    <div id="gateChitPrintArea"></div>
+    <div id="gateChitPrintArea" class="print-target"></div>
     <div class="row" style="margin-top:12px;">
       <button class="btn amber" onclick="window.print()">🖨 Print</button>
       <button class="btn outline" onclick="closeGateChitPrintModal()">Close</button>
@@ -3215,7 +3249,7 @@ function output(result, callback) {
 <div class="modal-backdrop" id="gatePrintModal">
   <div class="modal-box" style="max-width:700px;">
     <h3>Printable Staff Sheet</h3>
-    <div id="gatePrintArea"></div>
+    <div id="gatePrintArea" class="print-target"></div>
     <div class="row" style="margin-top:12px;">
       <button class="btn amber" onclick="window.print()">🖨 Print</button>
       <button class="btn outline" onclick="closeGatePrintModal()">Close</button>
@@ -3271,7 +3305,7 @@ function output(result, callback) {
 <div class="modal-backdrop" id="asgPrintModal">
   <div class="modal-box" style="max-width:700px;">
     <h3>Printable Register</h3>
-    <div id="asgPrintArea"></div>
+    <div id="asgPrintArea" class="print-target"></div>
     <div class="row" style="margin-top:12px;">
       <button class="btn amber" onclick="window.print()">🖨 Print</button>
       <button class="btn outline" onclick="closeAsgPrintModal()">Close</button>
@@ -3454,19 +3488,33 @@ function createProject(){
   if(restricted && !(registryScriptUrl && registrySheetId)){
     alert('Restricted Access needs your Auto-Restore registry set up first (Settings tab) — creating this project without it.');
   }
-  const proj = {
-    id: 'p_' + Date.now() + Math.floor(Math.random()*1000),
-    name, device, mrvNo, sheetId, appsScriptUrl, restrictedAccess: false, accessPaused: false, role: 'admin',
-    records: [], dispatcherSet: new Set(), srCounter: 1,
-    createdAt: new Date().toLocaleString(),
-    createdDateShort: new Date().toISOString().slice(0,10),
-  };
-  projects.push(proj);
-  closeNewProjectModal();
-  renderProjectList();
-  if(proj.appsScriptUrl) entriesDefaultScriptUrl = proj.appsScriptUrl;
-  if(registryScriptUrl && proj.sheetId && proj.appsScriptUrl) registerProjectInRegistry(proj);
-  if(restricted && registryScriptUrl && registrySheetId && proj.sheetId) enableRestrictedAccess(proj.id);
+  function actuallyCreate(){
+    const proj = {
+      id: 'p_' + Date.now() + Math.floor(Math.random()*1000),
+      name, device, mrvNo, sheetId, appsScriptUrl, restrictedAccess: false, accessPaused: false, role: 'admin',
+      records: [], dispatcherSet: new Set(), srCounter: 1,
+      createdAt: new Date().toLocaleString(),
+      createdDateShort: new Date().toISOString().slice(0,10),
+    };
+    projects.push(proj);
+    markDeviceAsAdminOwner(sheetId);
+    closeNewProjectModal();
+    renderProjectList();
+    if(proj.appsScriptUrl) entriesDefaultScriptUrl = proj.appsScriptUrl;
+    if(registryScriptUrl && proj.sheetId && proj.appsScriptUrl) registerProjectInRegistry(proj);
+    if(restricted && registryScriptUrl && registrySheetId && proj.sheetId) enableRestrictedAccess(proj.id);
+  }
+  if(sheetId && registryScriptUrl && registrySheetId){
+    jsonpRequest(registryScriptUrl, { action:'checkProjectNameCollision', sheetId:registrySheetId, name, projectSheetId:sheetId }).then(res=>{
+      if(res && res.collision){
+        alert(`A project named "${name}" already exists on this Sheet ID. Please choose a different name so it can be saved without conflict.`);
+        return;
+      }
+      actuallyCreate();
+    }).catch(()=>{ actuallyCreate(); }); // don't block creation if the check itself fails to reach the server
+  } else {
+    actuallyCreate();
+  }
 }
 function openProject(id){
   const p0 = projects.find(x=>x.id===id);
@@ -3714,6 +3762,7 @@ function joinProjectFromCode(){
   const finishJoin = ()=>{
     projects.push(proj);
     activeProjectId = proj.id;
+    if(proj.role==='admin') markDeviceAsAdminOwner(proj.sheetId);
     if(proj.appsScriptUrl) entriesDefaultScriptUrl = proj.appsScriptUrl;
     if(registryScriptUrl && registrySheetId && proj.sheetId && proj.appsScriptUrl) registerProjectInRegistry(proj);
     closeJoinProjectModal();
@@ -3745,6 +3794,17 @@ function joinProjectFromCode(){
    (Apps Script doesn't send CORS headers, so a normal fetch() can't
    read the response — JSONP via a <script> tag sidesteps that.)
    ============================================================ */
+// Marks THIS device as having standing admin access to a project, regardless of whether it's
+// restricted — used so the creator's own device (or one that's had admin rights transferred to it)
+// never gets treated as "just another unauthorized device" and skipped during auto-restore. This is
+// what a restricted project's creator relies on to never lock themselves out of their own project.
+function markDeviceAsAdminOwner(sheetId){
+  if(!sheetId) return;
+  try{ localStorage.setItem('dmis_admin_sheet_' + sheetId, 'true'); } catch(e){}
+}
+function isDeviceAdminOwner(sheetId){
+  try{ return localStorage.getItem('dmis_admin_sheet_' + sheetId) === 'true'; } catch(e){ return false; }
+}
 function jsonpRequest(url, params){
   return new Promise((resolve, reject)=>{
     const cbName = 'jsonp_cb_' + Date.now() + '_' + Math.floor(Math.random()*100000);
@@ -3928,14 +3988,15 @@ function restoreProjectsFromRegistry(regScriptUrl, regSheetId, entriesUrl, attem
     let restored = 0, skippedRestricted = 0, lpRestored = 0, lpSkippedRestricted = 0;
     list.forEach(item=>{
       if(!item.sheetId) return;
+      const isStandingAdmin = isDeviceAdminOwner(item.sheetId);
       if((item.activity||'receiving') === 'listprep'){
         const already = listPrepProjects.find(p=>p.sheetId===item.sheetId);
         if(already) return;
-        if(item.restricted){ lpSkippedRestricted++; return; } // must Join via Code, which checks access properly
+        if(item.restricted && !isStandingAdmin){ lpSkippedRestricted++; return; } // must Join via Code, which checks access properly
         const lpProj = {
           id: 'lp_' + Date.now() + Math.floor(Math.random()*100000),
           name: item.name || 'Restored List', device: 'This device', role: 'admin',
-          restrictedAccess: false, accessPaused: false,
+          restrictedAccess: !!item.restricted, accessPaused: false,
           sheetId: item.sheetId, appsScriptUrl: entriesDefaultScriptUrl || '',
           records: [], referenceMap: new Map(), srCounter: 1,
           createdAt: item.createdAt || new Date().toLocaleString(),
@@ -3946,11 +4007,11 @@ function restoreProjectsFromRegistry(regScriptUrl, regSheetId, entriesUrl, attem
       }
       const already = projects.find(p=>p.sheetId===item.sheetId);
       if(already) return;
-      if(item.restricted){ skippedRestricted++; return; } // must Join via Code, which checks access properly
+      if(item.restricted && !isStandingAdmin){ skippedRestricted++; return; } // must Join via Code, which checks access properly
       const proj = {
         id: 'p_' + Date.now() + Math.floor(Math.random()*100000),
         name: item.name || 'Restored Project', device: 'This device',
-        mrvNo: item.mrvNo||'', restrictedAccess: false, accessPaused: false, role: 'admin',
+        mrvNo: item.mrvNo||'', restrictedAccess: !!item.restricted, accessPaused: false, role: 'admin',
         sheetId: item.sheetId, appsScriptUrl: entriesDefaultScriptUrl || '',
         records: [], dispatcherSet: new Set(), srCounter: 1,
         createdAt: item.createdAt || new Date().toLocaleString(),
@@ -5232,6 +5293,19 @@ function createListPrepProject(){
     alert('Restricted Access needs the Auto-Restore registry set up first (Receiving Inspection → Settings) — creating this list without it.');
   }
   function actuallyCreate(){
+    if(sheetId && registryScriptUrl && registrySheetId){
+      jsonpRequest(registryScriptUrl, { action:'checkProjectNameCollision', sheetId:registrySheetId, name, projectSheetId:sheetId }).then(res=>{
+        if(res && res.collision){
+          alert(`A list named "${name}" already exists on this Sheet ID. Please choose a different name so it can be saved without conflict.`);
+          return;
+        }
+        reallyCreate();
+      }).catch(()=>{ reallyCreate(); }); // don't block creation if the check itself fails to reach the server
+    } else {
+      reallyCreate();
+    }
+  }
+  function reallyCreate(){
     const proj = {
       id: 'lp_' + Date.now() + Math.floor(Math.random()*1000),
       name, device, sheetId, appsScriptUrl, role: 'admin', restrictedAccess: false, accessPaused: false,
@@ -5239,6 +5313,7 @@ function createListPrepProject(){
       createdAt: new Date().toLocaleString(),
     };
     listPrepProjects.push(proj);
+    markDeviceAsAdminOwner(sheetId);
     if(appsScriptUrl) entriesDefaultScriptUrl = appsScriptUrl;
     if(registryScriptUrl && registrySheetId && proj.sheetId && proj.appsScriptUrl) lpRegisterProjectInRegistry(proj);
     if(restricted && registryScriptUrl && registrySheetId && proj.sheetId) lpEnableRestrictedAccess(proj.id);
@@ -5518,6 +5593,7 @@ function lpJoinFromCode(){
   };
   const finishJoin = ()=>{
     listPrepProjects.push(proj);
+    if(proj.role==='admin') markDeviceAsAdminOwner(proj.sheetId);
     if(proj.appsScriptUrl) entriesDefaultScriptUrl = proj.appsScriptUrl;
     if(registryScriptUrl && registrySheetId && proj.sheetId && proj.appsScriptUrl) lpRegisterProjectInRegistry(proj);
     closeLpJoinModal();
