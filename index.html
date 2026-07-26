@@ -3990,7 +3990,10 @@ function restoreProjectsFromRegistry(regScriptUrl, regSheetId, entriesUrl, attem
       if(!item.sheetId) return;
       const isStandingAdmin = isDeviceAdminOwner(item.sheetId);
       if((item.activity||'receiving') === 'listprep'){
-        const already = listPrepProjects.find(p=>p.sheetId===item.sheetId);
+        // Match on BOTH name and Sheet ID — matching on Sheet ID alone meant that once one project
+        // sharing this Sheet ID was restored, every other differently-named one was wrongly treated
+        // as "already restored" and silently skipped, even though it had never actually loaded.
+        const already = listPrepProjects.find(p=>p.sheetId===item.sheetId && p.name===item.name);
         if(already) return;
         if(item.restricted && !isStandingAdmin){ lpSkippedRestricted++; return; } // must Join via Code, which checks access properly
         const lpProj = {
@@ -4005,7 +4008,8 @@ function restoreProjectsFromRegistry(regScriptUrl, regSheetId, entriesUrl, attem
         lpRestored++;
         return;
       }
-      const already = projects.find(p=>p.sheetId===item.sheetId);
+      // Same fix as above — match on name AND Sheet ID together, not Sheet ID alone.
+      const already = projects.find(p=>p.sheetId===item.sheetId && p.name===item.name);
       if(already) return;
       if(item.restricted && !isStandingAdmin){ skippedRestricted++; return; } // must Join via Code, which checks access properly
       const proj = {
